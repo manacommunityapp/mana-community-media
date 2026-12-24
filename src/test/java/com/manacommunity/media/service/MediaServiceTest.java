@@ -1,11 +1,14 @@
 package com.manacommunity.media.service;
 
+import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.model.Community;
+import com.manacommunity.common.user.model.AppUser;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.media.config.S3Properties;
 import com.manacommunity.media.domain.entity.MediaFile;
 import com.manacommunity.media.domain.entity.MediaFile.*;
 import com.manacommunity.media.domain.repository.MediaFileRepository;
 import com.manacommunity.media.dto.*;
-import com.manacommunity.media.exception.MediaException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -41,6 +45,7 @@ class MediaServiceTest {
     private static final Long COMMUNITY_ID = 1L;
     private static final Long USER_ID      = 10L;
     private static final Long OWNER_ID     = 42L;
+    private static final UserPrincipal ADMIN = caller(USER_ID, "ADMIN");
 
     @BeforeEach
     void setUp() {
@@ -61,20 +66,21 @@ class MediaServiceTest {
                 "file", "avatar.jpg", "image/jpeg", fakeBytes);
 
         UploadRequest req = new UploadRequest(
-                COMMUNITY_ID, OwnerType.USER, OWNER_ID, MediaType.AVATAR, AccessLevel.PUBLIC);
+                OwnerType.USER, OWNER_ID, MediaType.AVATAR, AccessLevel.PUBLIC);
 
         when(s3Service.uploadBytes(anyString(), anyString(), any(), anyString(), any(), any()))
                 .thenReturn("\"test-etag-123\"");
         when(s3Service.buildCdnUrl(anyString())).thenReturn("https://cdn.test.mana.community/public/user/42/avatar/abc123.jpg");
         when(imageService.isImage(anyString())).thenReturn(true);
         when(imageService.getDimensions(any())).thenReturn(new int[]{800, 600});
+        when(imageService.generateThumbnail(any())).thenReturn(Optional.of(new byte[]{1}));
         when(repository.save(any(MediaFile.class))).thenAnswer(inv -> {
             MediaFile mf = inv.getArgument(0);
             mf.setId(1L);
             return mf;
         });
 
-        MediaFileResponse response = mediaService.uploadFile(mockFile, req, COMMUNITY_ID, USER_ID);
+        MediaFileResponse response = mediaService.uploadFile(mockFile, req, ADMIN);
 
         assertThat(response).isNotNull();
         assertThat(response.communityId()).isEqualTo(COMMUNITY_ID);
@@ -82,8 +88,10 @@ class MediaServiceTest {
         assertThat(response.cdnUrl()).isNotNull().startsWith("https://cdn");
         assertThat(response.widthPx()).isEqualTo(800);
         assertThat(response.heightPx()).isEqualTo(600);
-        verify(s3Service).uploadBytes(eq("test-public"), anyString(), any(), anyString(), any(), any());
-        verify(repository).save(any(MediaFile.class));
+        assertThat(response.thumbnailCdnUrl()).isNotNull();
+        verify(s3Service).uploadBytes(eq("test-public"), endsWith("_thumb.jpg"), any(), anyString(), any(), any());
+        verify(s3Service, times(2)).uploadBytes(eq("test-public"), anyString(), any(), anyString(), any(), any());
+        verify(repository).save(argThat(f -> f.getThumbnailS3Key().endsWith("_thumb.jpg")));
     }
 
     @Test
@@ -94,7 +102,7 @@ class MediaServiceTest {
                 "file", "doc.pdf", "application/pdf", fakeBytes);
 
         UploadRequest req = new UploadRequest(
-                COMMUNITY_ID, OwnerType.USER, OWNER_ID, MediaType.DOCUMENT, AccessLevel.PRIVATE);
+                OwnerType.USER, OWNER_ID, MediaType.DOCUMENT, AccessLevel.PRIVATE);
 
         when(s3Service.uploadBytes(anyString(), anyString(), any(), anyString(), any(), any()))
                 .thenReturn("\"etag-456\"");
@@ -105,7 +113,7 @@ class MediaServiceTest {
             return mf;
         });
 
-        MediaFileResponse response = mediaService.uploadFile(mockFile, req, COMMUNITY_ID, USER_ID);
+        MediaFileResponse response = mediaService.uploadFile(mockFile, req, ADMIN);
 
         assertThat(response.cdnUrl()).isNull();
         assertThat(response.accessLevel()).isEqualTo(AccessLevel.PRIVATE);
@@ -115,11 +123,11 @@ class MediaServiceTest {
     @Test
     @DisplayName("getFileById: throws MediaException when not found")
     void getFileById_notFound_throws() {
-        when(repository.findByIdAndCommunityIdAndStatusNot(anyLong(), anyLong(), any()))
+        when(repository.findById(anyLong()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> mediaService.getFileById(999L, COMMUNITY_ID))
-                .isInstanceOf(MediaException.class)
+        assertThatThrownBy(() -> mediaService.getFileById(999L, ADMIN))
+                .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("not found");
     }
 
@@ -133,10 +141,10 @@ class MediaServiceTest {
                 .status(FileStatus.ACTIVE)
                 .build();
 
-        when(repository.findByIdAndCommunityIdAndStatusNot(1L, COMMUNITY_ID, FileStatus.HARD_DELETED))
+        when(repository.findById(1L))
                 .thenReturn(Optional.of(file));
 
-        String url = mediaService.getAccessUrl(1L, COMMUNITY_ID);
+        String url = mediaService.getAccessUrl(1L, ADMIN);
 
         assertThat(url).isEqualTo("https://cdn.test.mana.community/public/avatar.jpg");
         verify(s3Service, never()).generatePresignedGetUrl(anyString(), anyString());
@@ -148,15 +156,23 @@ class MediaServiceTest {
         MediaFile file = MediaFile.builder()
                 .id(1L).communityId(COMMUNITY_ID)
                 .s3Key("public/user/1/avatar/abc.jpg")
+                .ownerType(OwnerType.USER)
                 .status(FileStatus.ACTIVE)
                 .build();
 
-        when(repository.findByIdAndCommunityIdAndStatusNot(1L, COMMUNITY_ID, FileStatus.HARD_DELETED))
+        when(repository.findById(1L))
                 .thenReturn(Optional.of(file));
         when(repository.softDelete(anyLong(), any(), any(Instant.class))).thenReturn(1);
 
-        mediaService.softDelete(1L, COMMUNITY_ID);
+        mediaService.softDelete(1L, ADMIN);
 
         verify(repository).softDelete(eq(1L), eq(FileStatus.SOFT_DELETED), any(Instant.class));
+    }
+
+    private static UserPrincipal caller(Long id, String role) {
+        AppUser user = AppUser.builder().id(id).role(role)
+                .community(Community.builder().id(1L).build()).build();
+        return new UserPrincipal(id, "u@example.test", null,
+                List.of(new SimpleGrantedAuthority("ROLE_" + role)), user);
     }
 }

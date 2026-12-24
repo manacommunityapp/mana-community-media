@@ -13,11 +13,12 @@ spring:
   flyway:
     enabled: false   # Use ddl-auto in tests
 
-media:
-  jwt:
-    secret: test-secret-key-32-characters-long
-    issuer: mana-community-auth
+app:
+  security:
+    jwt:
+      secret: test-secret-key-32-characters-long
 
+media:
   s3:
     region: us-east-1
     bucket-public:  test-public-bucket

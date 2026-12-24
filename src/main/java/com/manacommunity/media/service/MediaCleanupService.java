@@ -75,7 +75,7 @@ public class MediaCleanupService {
     @Transactional
     public void cleanOrphanedPendingUploads() {
         Instant cutoff = Instant.now().minus(PENDING_UPLOAD_TTL_HOURS, ChronoUnit.HOURS);
-        List<MediaFile> orphans = repository.findByStatusAndDeletedAtBefore(
+        List<MediaFile> orphans = repository.findByStatusAndCreatedAtBefore(
                 FileStatus.PENDING_UPLOAD, cutoff);
 
         if (!orphans.isEmpty()) {

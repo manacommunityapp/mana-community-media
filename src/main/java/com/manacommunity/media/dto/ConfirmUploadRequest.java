@@ -1,19 +1,9 @@
 package com.manacommunity.media.dto;
 
-import com.manacommunity.media.domain.entity.MediaFile.*;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.NotBlank;
 
 /**
- * Client confirms the S3 direct upload has completed.
- * Server verifies object exists and persists the metadata record.
+ * Client confirms that the direct upload to S3 has completed.
+ * Everything else was fixed when the upload URL was issued; other fields sent here are ignored.
  */
-public record ConfirmUploadRequest(
-        @NotBlank String s3Key,
-        @NotNull OwnerType ownerType,
-        Long ownerId,
-        @NotNull MediaType mediaType,
-        @NotNull AccessLevel accessLevel,
-        @NotBlank String fileName,
-        @NotBlank String mimeType,
-        @Positive long fileSizeBytes
-) {}
+public record ConfirmUploadRequest(@NotBlank String s3Key) {}

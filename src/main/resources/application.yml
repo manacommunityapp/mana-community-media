@@ -61,11 +61,13 @@ springdoc:
 
 # ─── Media Service Configuration ─────────────────────────────────────────────
 
-media:
-  jwt:
-    secret: ${JWT_SECRET:change-me-in-production-32-chars-min}
-    issuer: ${JWT_ISSUER:mana-community-auth}
+app:
+  security:
+    jwt:
+      # Must be the secret the identity service signs with; there is deliberately no default.
+      secret: ${JWT_SECRET}
 
+media:
   s3:
     region: ${AWS_REGION:ap-south-1}
     bucket-public:  ${S3_BUCKET_PUBLIC:mana-community-public}

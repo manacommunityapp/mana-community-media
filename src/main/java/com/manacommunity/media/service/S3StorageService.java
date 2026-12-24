@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.net.URL;
 import java.time.Instant;
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * Low-level wrapper around the AWS S3 SDK.
@@ -120,12 +121,13 @@ public class S3StorageService {
 
     // ─── Existence Check ─────────────────────────────────────────────────────
 
-    public boolean objectExists(String bucket, String key) {
+    /** Size in bytes of a stored object, or empty when there is none. */
+    public OptionalLong objectSize(String bucket, String key) {
         try {
-            s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
-            return true;
+            return OptionalLong.of(s3Client.headObject(
+                    HeadObjectRequest.builder().bucket(bucket).key(key).build()).contentLength());
         } catch (NoSuchKeyException e) {
-            return false;
+            return OptionalLong.empty();
         }
     }
 

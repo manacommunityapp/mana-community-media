@@ -3,7 +3,8 @@ package com.manacommunity.media.controller;
 import com.manacommunity.media.domain.entity.MediaFile;
 import com.manacommunity.media.domain.entity.MediaFile.*;
 import com.manacommunity.media.dto.*;
-import com.manacommunity.media.security.MediaPrincipal;
+import com.manacommunity.common.security.TenantAccessGuard;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.media.service.MediaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,7 +33,7 @@ import java.util.Map;
  */
 @Tag(name = "Media", description = "File upload, access, and management")
 @RestController
-@RequestMapping("/api/media/files")
+@RequestMapping({"/api/media/files", "/api/v1/media/files"})
 @RequiredArgsConstructor
 public class MediaController {
 
@@ -48,12 +49,11 @@ public class MediaController {
             @RequestParam(required = false) Long ownerId,
             @RequestParam MediaFile.MediaType mediaType,
             @RequestParam(defaultValue = "PUBLIC") AccessLevel accessLevel,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
         UploadRequest req = new UploadRequest(
-                principal.getCommunityId(), ownerType, ownerId, mediaType, accessLevel);
-        MediaFileResponse response = mediaService.uploadFile(
-                file, req, principal.getCommunityId(), principal.getUserId());
+                ownerType, ownerId, mediaType, accessLevel);
+        MediaFileResponse response = mediaService.uploadFile(file, req, principal);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -63,20 +63,20 @@ public class MediaController {
     @PostMapping("/presigned-url")
     public ResponseEntity<PresignedUploadResponse> requestPresignedUrl(
             @Valid @RequestBody PresignedUploadRequest req,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
         return ResponseEntity.ok(
-                mediaService.requestPresignedUploadUrl(req, principal.getCommunityId()));
+                mediaService.requestPresignedUploadUrl(req, principal));
     }
 
     @Operation(summary = "Confirm a completed S3 direct upload and register metadata in DB")
     @PostMapping("/confirm")
     public ResponseEntity<MediaFileResponse> confirmUpload(
             @Valid @RequestBody ConfirmUploadRequest req,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(
-                mediaService.confirmUpload(req, principal.getCommunityId(), principal.getUserId()));
+                mediaService.confirmUpload(req, principal));
     }
 
     // ─── Read ─────────────────────────────────────────────────────────────────
@@ -85,29 +85,29 @@ public class MediaController {
     @GetMapping("/{id}")
     public ResponseEntity<MediaFileResponse> getById(
             @PathVariable Long id,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
-        return ResponseEntity.ok(mediaService.getFileById(id, principal.getCommunityId()));
+        return ResponseEntity.ok(mediaService.getFileById(id, principal));
     }
 
     @Operation(summary = "Get a time-limited access URL for the file (CDN or pre-signed GET)")
     @GetMapping("/{id}/access")
     public ResponseEntity<Map<String, String>> getAccessUrl(
             @PathVariable Long id,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
-        String url = mediaService.getAccessUrl(id, principal.getCommunityId());
+        String url = mediaService.getAccessUrl(id, principal);
         return ResponseEntity.ok(Map.of("url", url));
     }
 
     @Operation(summary = "List all media files for the community (paginated)")
     @GetMapping
     public ResponseEntity<Page<MediaFileResponse>> list(
-            @AuthenticationPrincipal MediaPrincipal principal,
+            @AuthenticationPrincipal UserPrincipal principal,
             @PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity.ok(
-                mediaService.listByCommunity(principal.getCommunityId(), pageable));
+                mediaService.list(principal, null, null, null, pageable));
     }
 
     @Operation(summary = "List media files by owner (e.g., userId, tournamentId)")
@@ -115,22 +115,22 @@ public class MediaController {
     public ResponseEntity<Page<MediaFileResponse>> listByOwner(
             @RequestParam OwnerType ownerType,
             @RequestParam Long ownerId,
-            @AuthenticationPrincipal MediaPrincipal principal,
+            @AuthenticationPrincipal UserPrincipal principal,
             @PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity.ok(
-                mediaService.listByOwner(principal.getCommunityId(), ownerType, ownerId, pageable));
+                mediaService.list(principal, ownerType, ownerId, null, pageable));
     }
 
     @Operation(summary = "List media files by type (AVATAR, BANNER, etc.)")
     @GetMapping("/by-type")
     public ResponseEntity<Page<MediaFileResponse>> listByType(
             @RequestParam MediaFile.MediaType mediaType,
-            @AuthenticationPrincipal MediaPrincipal principal,
+            @AuthenticationPrincipal UserPrincipal principal,
             @PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity.ok(
-                mediaService.listByMediaType(principal.getCommunityId(), mediaType, pageable));
+                mediaService.list(principal, null, null, mediaType, pageable));
     }
 
     // ─── Storage Stats ────────────────────────────────────────────────────────
@@ -138,9 +138,9 @@ public class MediaController {
     @Operation(summary = "Get total storage usage in bytes for the community")
     @GetMapping("/storage-usage")
     public ResponseEntity<Map<String, Long>> storageUsage(
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
-        long bytes = mediaService.getStorageUsageBytes(principal.getCommunityId());
+        long bytes = mediaService.getStorageUsageBytes(TenantAccessGuard.ownCommunityId(principal));
         return ResponseEntity.ok(Map.of(
                 "bytes", bytes,
                 "kilobytes", bytes / 1024,
@@ -154,9 +154,9 @@ public class MediaController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> softDelete(
             @PathVariable Long id,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
-        mediaService.softDelete(id, principal.getCommunityId());
+        mediaService.softDelete(id, principal);
         return ResponseEntity.noContent().build();
     }
 
@@ -164,9 +164,9 @@ public class MediaController {
     @DeleteMapping("/{id}/hard")
     public ResponseEntity<Void> hardDelete(
             @PathVariable Long id,
-            @AuthenticationPrincipal MediaPrincipal principal) {
+            @AuthenticationPrincipal UserPrincipal principal) {
 
-        mediaService.hardDelete(id, principal.getCommunityId());
+        mediaService.hardDelete(id, principal);
         return ResponseEntity.noContent().build();
     }
 }

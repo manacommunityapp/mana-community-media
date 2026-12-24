@@ -2,7 +2,7 @@ package com.manacommunity.media.controller;
 
 import com.manacommunity.media.domain.entity.MediaFile.ModerationStatus;
 import com.manacommunity.media.dto.MediaFileResponse;
-import com.manacommunity.media.security.MediaPrincipal;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.media.service.MediaModerationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,7 +18,7 @@ import java.util.Map;
 
 @Tag(name = "Media Moderation", description = "Administrative queue and content moderation review")
 @RestController
-@RequestMapping("/api/media/admin/moderation")
+@RequestMapping({"/api/media/admin/moderation", "/api/v1/media/admin/moderation"})
 @RequiredArgsConstructor
 public class MediaModerationController {
 
@@ -29,17 +29,17 @@ public class MediaModerationController {
     public ResponseEntity<Page<MediaFileResponse>> getModerationQueue(
             @RequestParam(defaultValue = "FLAGGED") ModerationStatus status,
             @RequestParam(required = false) Long communityId,
-            @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(moderationService.getModerationQueue(communityId, status, pageable));
+            @PageableDefault(size = 20) Pageable pageable,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(moderationService.getModerationQueue(communityId, status, pageable, principal));
     }
 
     @Operation(summary = "Approve a previously flagged or quarantined media file")
     @PostMapping("/{id}/approve")
     public ResponseEntity<MediaFileResponse> approveMedia(
             @PathVariable Long id,
-            @AuthenticationPrincipal MediaPrincipal principal) {
-        Long adminId = principal != null ? principal.getUserId() : 1L;
-        return ResponseEntity.ok(moderationService.approveMedia(id, adminId));
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(moderationService.approveMedia(id, principal));
     }
 
     @Operation(summary = "Quarantine suspicious or reported media")
@@ -47,19 +47,17 @@ public class MediaModerationController {
     public ResponseEntity<MediaFileResponse> quarantineMedia(
             @PathVariable Long id,
             @RequestBody(required = false) Map<String, String> body,
-            @AuthenticationPrincipal MediaPrincipal principal) {
-        Long adminId = principal != null ? principal.getUserId() : 1L;
+            @AuthenticationPrincipal UserPrincipal principal) {
         String reason = body != null ? body.get("reason") : "MANUAL_QUARANTINE";
-        return ResponseEntity.ok(moderationService.quarantineMedia(id, adminId, reason));
+        return ResponseEntity.ok(moderationService.quarantineMedia(id, principal, reason));
     }
 
     @Operation(summary = "Permanently purge quarantined toxic media")
     @DeleteMapping("/{id}/purge")
     public ResponseEntity<Void> purgeMedia(
             @PathVariable Long id,
-            @AuthenticationPrincipal MediaPrincipal principal) {
-        Long adminId = principal != null ? principal.getUserId() : 1L;
-        moderationService.purgeMedia(id, adminId);
+            @AuthenticationPrincipal UserPrincipal principal) {
+        moderationService.purgeMedia(id, principal);
         return ResponseEntity.noContent().build();
     }
 }
