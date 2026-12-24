@@ -39,6 +39,7 @@ services:
       S3_BUCKET_PUBLIC: ${S3_BUCKET_PUBLIC:-mana-community-public}
       S3_BUCKET_PRIVATE: ${S3_BUCKET_PRIVATE:-mana-community-private}
       CDN_BASE_URL: ${CDN_BASE_URL:-https://cdn.mana.community}
+      CLOUDFRONT_DISTRIBUTION_ID: ${CLOUDFRONT_DISTRIBUTION_ID:-}
       MEDIA_MAX_FILE_SIZE: 50MB
     ports:
       - "8084:8084"

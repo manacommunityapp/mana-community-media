@@ -71,13 +71,13 @@ class MediaModerationServiceTest {
                 .createdAt(Instant.now())
                 .build();
 
-        when(repository.findById(100L)).thenReturn(Optional.of(file));
-        when(repository.save(any(MediaFile.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(repository.findByIdForUpdate(100L)).thenReturn(Optional.of(file));
+        when(repository.saveAndFlush(any(MediaFile.class))).thenAnswer(inv -> inv.getArgument(0));
 
         MediaFileResponse resp = moderationService.approveMedia(100L, caller(999L, "ADMIN"));
 
         assertThat(resp.moderationStatus()).isEqualTo(ModerationStatus.APPROVED);
-        verify(repository).save(file);
+        verify(repository).saveAndFlush(file);
     }
 
     @Test
@@ -96,8 +96,8 @@ class MediaModerationServiceTest {
                 .createdAt(Instant.now())
                 .build();
 
-        when(repository.findById(200L)).thenReturn(Optional.of(file));
-        when(repository.save(any(MediaFile.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(repository.findByIdForUpdate(200L)).thenReturn(Optional.of(file));
+        when(repository.saveAndFlush(any(MediaFile.class))).thenAnswer(inv -> inv.getArgument(0));
 
         MediaFileResponse resp = moderationService.quarantineMedia(200L, caller(999L, "ADMIN"), "TOS_VIOLATION");
 

@@ -33,6 +33,8 @@ public class MediaModerationService {
     private final MediaFileRepository repository;
     private final S3StorageService s3Service;
 
+    /** Storage keys of files uploaded as public start with this. */
+    private static final String PUBLIC_KEY_PREFIX = "public/";
     private static final Pattern SUSPICIOUS_EXTENSION = Pattern.compile("(?i)\\.(exe|sh|bat|cmd|vbs|js|php|py|jar|scr)$");
     private static final Pattern DOUBLE_EXTENSION = Pattern.compile("(?i)\\.[a-z0-9]+\\.(jpg|jpeg|png|webp|pdf)$");
 
@@ -113,12 +115,27 @@ public class MediaModerationService {
             file.setStatus(FileStatus.ACTIVE);
             file.setDeletedAt(null);
         }
+        boolean republish = wasQuarantined && file.getAccessLevel() == AccessLevel.PRIVATE
+                && file.getS3Key().startsWith(PUBLIC_KEY_PREFIX);
+        if (republish) {
+            file.setAccessLevel(AccessLevel.PUBLIC);
+            file.setCdnUrl(s3Service.buildCdnUrl(file.getS3Key()));
+            file.setThumbnailCdnUrl(file.getThumbnailS3Key() == null
+                    ? null : s3Service.buildCdnUrl(file.getThumbnailS3Key()));
+        }
         log.info("Media file id={} APPROVED by admin={}", fileId, adminId);
-        return toResponse(repository.save(file));
+        MediaFile saved = repository.saveAndFlush(file);
+        // Last, so that a database error cannot leave a quarantined file in public storage.
+        if (republish && !s3Service.moveFile(saved, AccessLevel.PRIVATE, AccessLevel.PUBLIC)) {
+            throw new IllegalStateException("The stored file no longer exists, so it cannot be published again");
+        }
+        return toResponse(saved);
     }
 
     /**
      * Quarantine suspicious or reported media, making it inaccessible to end users.
+     * A public file moves to private storage, so that its public link stops working too. It keeps
+     * its key, which is how approval knows to publish it again.
      */
     @Transactional
     public MediaFileResponse quarantineMedia(Long fileId, UserPrincipal caller, String reason) {
@@ -130,8 +147,18 @@ public class MediaModerationService {
         file.setModeratedAt(Instant.now());
         file.setStatus(FileStatus.SOFT_DELETED);
         file.setDeletedAt(Instant.now());
+        boolean wasPublic = file.getAccessLevel() == AccessLevel.PUBLIC;
+        if (wasPublic) {
+            file.setAccessLevel(AccessLevel.PRIVATE);
+            file.setCdnUrl(null);
+            file.setThumbnailCdnUrl(null);
+        }
         log.warn("Media file id={} QUARANTINED by admin={} reason={}", fileId, adminId, reason);
-        return toResponse(repository.save(file));
+        MediaFile saved = repository.saveAndFlush(file);
+        if (wasPublic) {
+            s3Service.moveFile(saved, AccessLevel.PUBLIC, AccessLevel.PRIVATE);
+        }
+        return toResponse(saved);
     }
 
     /**
@@ -142,10 +169,7 @@ public class MediaModerationService {
         MediaFile file = getFile(fileId, caller);
         Long adminId = caller.getId();
         // A failure must reach the admin: the record may not say the file is gone while it is still stored.
-        s3Service.deleteObject(file.getS3Key());
-        if (file.getThumbnailS3Key() != null) {
-            s3Service.deleteObject(file.getThumbnailS3Key());
-        }
+        s3Service.deleteFile(file);
 
         file.setStatus(FileStatus.HARD_DELETED);
         file.setModerationStatus(ModerationStatus.REJECTED);
@@ -158,7 +182,7 @@ public class MediaModerationService {
 
     private MediaFile getFile(Long id, UserPrincipal caller) {
         assertManager(caller);
-        return repository.findById(id)
+        return repository.findByIdForUpdate(id)
                 .filter(file -> TenantAccessGuard.inSameCommunity(caller, file.getCommunityId()))
                 .filter(file -> file.getStatus() != FileStatus.PENDING_UPLOAD
                         && file.getStatus() != FileStatus.HARD_DELETED)

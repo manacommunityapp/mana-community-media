@@ -75,6 +75,8 @@ media:
     access-key:   ${AWS_ACCESS_KEY_ID:}
     secret-key:   ${AWS_SECRET_ACCESS_KEY:}
     cdn-base-url: ${CDN_BASE_URL:https://cdn.mana.community}
+    # Without it, quarantined and deleted public files stay in the CDN cache until they expire.
+    cloudfront-distribution-id: ${CLOUDFRONT_DISTRIBUTION_ID:}
     presigned-url-ttl:    ${PRESIGNED_GET_TTL:PT15M}      # 15 minutes
     upload-presigned-ttl: ${PRESIGNED_PUT_TTL:PT5M}       # 5 minutes
     max-file-size-bytes:  ${MAX_FILE_BYTES:52428800}       # 50 MB

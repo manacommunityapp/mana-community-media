@@ -1,6 +1,8 @@
 package com.manacommunity.media.service;
 
 import com.manacommunity.media.config.S3Properties;
+import com.manacommunity.media.domain.entity.MediaFile;
+import com.manacommunity.media.domain.entity.MediaFile.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -13,8 +15,11 @@ import software.amazon.awssdk.services.s3.presigner.model.*;
 import java.io.InputStream;
 import java.net.URL;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.stream.Stream;
 
 /**
  * Low-level wrapper around the AWS S3 SDK.
@@ -29,6 +34,7 @@ public class S3StorageService {
     private final S3Client       s3Client;
     private final S3Presigner    s3Presigner;
     private final S3Properties   props;
+    private final CdnCache       cdnCache;
 
     // ─── Upload ──────────────────────────────────────────────────────────────
 
@@ -113,10 +119,40 @@ public class S3StorageService {
         log.info("Deleted s3://{}/{}", bucket, key);
     }
 
-    public void deleteObject(String key) {
-        if (key == null) return;
-        String bucket = key.startsWith("public") ? props.bucketPublic() : props.bucketPrivate();
-        deleteObject(bucket, key);
+    /** Deletes a file and its thumbnail from wherever they are stored, and from the CDN. */
+    public void deleteFile(MediaFile file) {
+        String bucket = bucketFor(file.getAccessLevel());
+        List<String> keys = keysOf(file);
+        keys.forEach(key -> deleteObject(bucket, key));
+        if (file.getAccessLevel() == AccessLevel.PUBLIC) cdnCache.clear(keys);
+    }
+
+    // ─── Move ────────────────────────────────────────────────────────────────
+
+    /**
+     * Moves a file and its thumbnail between public and private storage under the same key.
+     * Can be repeated after a failure. Returns false when the file itself is stored in neither.
+     */
+    public boolean moveFile(MediaFile file, AccessLevel from, AccessLevel to) {
+        List<String> keys = keysOf(file);
+        keys.forEach(key -> moveObject(key, bucketFor(from), bucketFor(to)));
+        if (from == AccessLevel.PUBLIC) cdnCache.clear(keys);
+        return objectSize(bucketFor(to), file.getS3Key()).isPresent();
+    }
+
+    private void moveObject(String key, String from, String to) {
+        if (objectSize(from, key).isEmpty()) return; // already moved, or never stored
+        s3Client.copyObject(r -> r.sourceBucket(from).sourceKey(key).destinationBucket(to).destinationKey(key));
+        deleteObject(from, key);
+        log.info("Moved {} from {} to {}", key, from, to);
+    }
+
+    private String bucketFor(AccessLevel level) {
+        return level == AccessLevel.PUBLIC ? props.bucketPublic() : props.bucketPrivate();
+    }
+
+    private static List<String> keysOf(MediaFile file) {
+        return Stream.of(file.getS3Key(), file.getThumbnailS3Key()).filter(Objects::nonNull).toList();
     }
 
     // ─── Existence Check ─────────────────────────────────────────────────────

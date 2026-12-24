@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -78,6 +79,7 @@ class MediaAccessTest {
         when(s3.generatePresignedPutUrl(anyString(), anyString(), anyString(), anyLong()))
                 .thenAnswer(i -> new PresignedPutUrl("https://s3.test/put", i.getArgument(1), Instant.now()));
         when(s3.objectSize(anyString(), anyString())).thenReturn(OptionalLong.empty());
+        when(s3.moveFile(any(), any(), any())).thenReturn(true);
     }
 
     @Test
@@ -136,7 +138,7 @@ class MediaAccessTest {
         call(HttpMethod.DELETE, FILES + "/" + legacy.getId(), neighbour, null, 403);
         call(HttpMethod.DELETE, FILES + "/" + mine.getId() + "/hard", resident, null, 403);
         call(HttpMethod.DELETE, FILES + "/" + mine.getId() + "/hard", outsideAdmin, null, 404);
-        verify(s3, never()).deleteObject(anyString(), anyString());
+        verify(s3, never()).deleteFile(any());
 
         call(HttpMethod.DELETE, FILES + "/" + legacy.getId(), resident, null, 204);
         call(HttpMethod.DELETE, FILES + "/" + mine.getId(), resident, null, 204);
@@ -144,7 +146,7 @@ class MediaAccessTest {
         assertThat(reload(mine).getStatus()).isEqualTo(FileStatus.SOFT_DELETED);
         call(HttpMethod.GET, FILES + "/" + mine.getId(), resident, null, 404);
         call(HttpMethod.DELETE, FILES + "/" + mine.getId() + "/hard", admin, null, 204);
-        verify(s3).deleteObject("test-public-bucket", mine.getS3Key());
+        verify(s3).deleteFile(argThat(f -> f.getId().equals(mine.getId())));
     }
 
     @Test
@@ -227,7 +229,7 @@ class MediaAccessTest {
         call(HttpMethod.POST, path + "/approve", outsideAdmin, null, 404);
         call(HttpMethod.POST, path + "/quarantine", outsideAdmin, null, 404);
         call(HttpMethod.DELETE, path + "/purge", outsideAdmin, null, 404);
-        verify(s3, never()).deleteObject(anyString());
+        verify(s3, never()).deleteFile(any());
 
         call(HttpMethod.POST, path + "/quarantine", admin, "{\"reason\":\"SPAM\"}", 200);
         assertThat(flagged.getModeratedBy()).isEqualTo(13L);
@@ -250,7 +252,7 @@ class MediaAccessTest {
     @Test
     void aFailedPurgeIsReportedAndLeavesTheRecord() throws Exception {
         MediaFile toxic = file(OWN, resident, OwnerType.USER, 11L, AccessLevel.PUBLIC);
-        doThrow(new RuntimeException("S3 is down")).when(s3).deleteObject(toxic.getS3Key());
+        doThrow(new RuntimeException("S3 is down")).when(s3).deleteFile(any());
         call(HttpMethod.DELETE, MODERATION + toxic.getId() + "/purge", admin, null, 500);
         assertThat(toxic.getStatus()).isEqualTo(FileStatus.ACTIVE);
     }

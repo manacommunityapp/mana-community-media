@@ -75,10 +75,7 @@ public class MediaLifecycleService {
         int purged = 0;
         for (MediaFile file : deleted) {
             try {
-                s3Service.deleteObject(file.getS3Key());
-                if (file.getThumbnailS3Key() != null) {
-                    s3Service.deleteObject(file.getThumbnailS3Key());
-                }
+                s3Service.deleteFile(file);
                 file.setStatus(FileStatus.HARD_DELETED);
                 repository.save(file);
                 purged++;
