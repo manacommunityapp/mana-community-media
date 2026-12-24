@@ -146,6 +146,39 @@ public class MediaFile {
     @Column(name = "retention_expires_at")
     private Instant retentionExpiresAt;
 
+    /** Video/audio duration in seconds (null for images/documents). */
+    @Column(name = "duration_seconds")
+    private Double durationSeconds;
+
+    @Column(name = "video_codec", length = 60)
+    private String videoCodec;
+
+    @Column(name = "audio_codec", length = 60)
+    private String audioCodec;
+
+    @Column(name = "bitrate_kbps")
+    private Integer bitrateKbps;
+
+    @Column(name = "transcoded_s3_key", length = 1024)
+    private String transcodedS3Key;
+
+    @Column(name = "transcoded_cdn_url", length = 1024)
+    private String transcodedCdnUrl;
+
+    @Column(name = "hls_manifest_s3_key", length = 1024)
+    private String hlsManifestS3Key;
+
+    @Column(name = "hls_manifest_cdn_url", length = 1024)
+    private String hlsManifestCdnUrl;
+
+    @Column(name = "processing_status", nullable = false, length = 30)
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private ProcessingStatus processingStatus = ProcessingStatus.COMPLETED;
+
+    @Column(name = "processing_error", length = 500)
+    private String processingError;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -167,6 +200,8 @@ public class MediaFile {
         accessLevel = AccessLevel.PRIVATE;
         cdnUrl = null;
         thumbnailCdnUrl = null;
+        transcodedCdnUrl = null;
+        hlsManifestCdnUrl = null;
         return true;
     }
 
@@ -178,8 +213,12 @@ public class MediaFile {
     }
 
     public enum MediaType {
-        AVATAR, BANNER, GALLERY_IMAGE, DOCUMENT, VIDEO, ATTACHMENT, LOGO, THUMBNAIL,
+        AVATAR, BANNER, GALLERY_IMAGE, DOCUMENT, VIDEO, AUDIO, ATTACHMENT, LOGO, THUMBNAIL,
         PRODUCT_IMAGE, KYC_DOCUMENT, SOS_EVIDENCE, VEHICLE_PLATE, WORK_ORDER_PHOTO, MENU_ITEM_IMAGE, COURSE_MATERIAL, CERTIFICATE_ASSET
+    }
+
+    public enum ProcessingStatus {
+        QUEUED, PROCESSING, COMPLETED, SKIPPED_NO_FFMPEG, FAILED
     }
 
     public enum AccessLevel {

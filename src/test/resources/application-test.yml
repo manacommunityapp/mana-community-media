@@ -33,7 +33,15 @@ media:
       - image/jpeg
       - image/png
       - image/webp
+      - video/mp4
+      - audio/mpeg
       - application/pdf
+  ffmpeg:
+    enabled: false
+    ffmpeg-path: ffmpeg
+    ffprobe-path: ffprobe
+    timeout-seconds: 30
+    hls-segment-seconds: 6
 
 logging:
   level:

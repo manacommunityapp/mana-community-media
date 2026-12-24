@@ -2,9 +2,11 @@ package com.manacommunity.media.controller;
 
 import com.manacommunity.media.domain.entity.MediaFile;
 import com.manacommunity.media.domain.entity.MediaFile.*;
+import com.manacommunity.media.domain.entity.MediaProcessingJob.TargetFormat;
 import com.manacommunity.media.dto.*;
 import com.manacommunity.common.security.TenantAccessGuard;
 import com.manacommunity.common.user.security.UserPrincipal;
+import com.manacommunity.media.service.MediaProcessingJobService;
 import com.manacommunity.media.service.MediaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +40,7 @@ import java.util.Map;
 public class MediaController {
 
     private final MediaService mediaService;
+    private final MediaProcessingJobService processingJobService;
 
     // ─── Upload: Server-Mediated Multipart ────────────────────────────────────
 
@@ -146,6 +149,26 @@ public class MediaController {
                 "kilobytes", bytes / 1024,
                 "megabytes", bytes / (1024 * 1024)
         ));
+    }
+
+    // ─── Video / Audio Processing Jobs ────────────────────────────────────────
+
+    @Operation(summary = "Queue a video or audio transcoding/HLS packaging job")
+    @PostMapping("/{id}/process")
+    public ResponseEntity<MediaProcessingJobResponse> enqueueProcessing(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "MP4_H264") TargetFormat targetFormat,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(processingJobService.enqueue(id, targetFormat, principal));
+    }
+
+    @Operation(summary = "List transcoding jobs for a media file")
+    @GetMapping("/{id}/jobs")
+    public ResponseEntity<java.util.List<MediaProcessingJobResponse>> listProcessingJobs(
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(processingJobService.listJobs(id, principal));
     }
 
     // ─── Delete ───────────────────────────────────────────────────────────────

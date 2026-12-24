@@ -6,6 +6,7 @@ import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.media.config.S3Properties;
 import com.manacommunity.media.domain.entity.MediaFile;
 import com.manacommunity.media.domain.entity.MediaFile.*;
+import com.manacommunity.media.domain.entity.MediaProcessingJob;
 import com.manacommunity.media.domain.repository.MediaFileRepository;
 import com.manacommunity.media.dto.*;
 import com.manacommunity.media.exception.MediaException;
@@ -51,6 +52,12 @@ public class MediaService {
     private final S3Properties             s3Props;
     private final Tika                     tika;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AudioVideoProcessingService avProcessingService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private MediaProcessingJobService processingJobService;
+
     // ─── Multipart Upload (server-mediated) ───────────────────────────────────
 
     @Transactional
@@ -90,9 +97,18 @@ public class MediaService {
             int[] dims = imageService.getDimensions(bytes);
             builder.widthPx(dims[0]).heightPx(dims[1]);
             addThumbnail(bytes, s3Key, bucket, builder);
+        } else if (imageService.isVideo(mimeType)
+                || (avProcessingService != null && avProcessingService.isAudio(mimeType))) {
+            builder.processingStatus(ProcessingStatus.QUEUED);
         }
 
         MediaFile saved = repository.save(builder.build());
+        if (processingJobService != null && saved.getProcessingStatus() == ProcessingStatus.QUEUED) {
+            MediaProcessingJob.TargetFormat fmt = imageService.isVideo(mimeType)
+                    ? MediaProcessingJob.TargetFormat.MP4_H264
+                    : MediaProcessingJob.TargetFormat.M4A_AAC;
+            processingJobService.processAsync(saved.getId(), bytes, fmt);
+        }
         log.info("Uploaded media file id={} s3Key={} communityId={}", saved.getId(), s3Key, communityId);
         return toResponse(saved);
     }
@@ -303,6 +319,9 @@ public class MediaService {
                 f.getMediaType(), f.getAccessLevel(), f.getCdnUrl(),
                 f.getWidthPx(), f.getHeightPx(), f.getThumbnailCdnUrl(),
                 f.getStatus(), f.getModerationStatus(), f.getRetentionTier(),
+                f.getDurationSeconds(), f.getVideoCodec(), f.getAudioCodec(),
+                f.getBitrateKbps(), f.getTranscodedCdnUrl(), f.getHlsManifestCdnUrl(),
+                f.getProcessingStatus(),
                 f.getCreatedAt(), f.getUpdatedAt()
         );
     }

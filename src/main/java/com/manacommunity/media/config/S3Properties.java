@@ -33,6 +33,7 @@ public record S3Properties(
         return List.of(
                 "image/jpeg", "image/png", "image/webp", "image/gif", "image/avif",
                 "video/mp4", "video/webm", "video/quicktime",
+                "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg", "audio/webm",
                 "application/pdf", "application/msword",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "application/vnd.ms-excel",
