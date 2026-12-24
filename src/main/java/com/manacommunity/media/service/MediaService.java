@@ -187,11 +187,20 @@ public class MediaService {
 
     // ─── Delete ──────────────────────────────────────────────────────────────
 
+    /** The file is kept until the cleanup job runs, but its public link stops working now. */
     @Transactional
     public void softDelete(Long id, UserPrincipal caller) {
-        MediaFile file = readable(id, caller);
+        MediaFile file = visible(repository.findByIdForUpdate(id), id, caller);
         MediaAccessGuard.assertCanDelete(caller, file);
-        repository.softDelete(id, FileStatus.SOFT_DELETED, Instant.now());
+        if (file.getStatus() == FileStatus.SOFT_DELETED) return; // a second delete must not restart the clock
+
+        boolean wasPublic = file.unpublish();
+        file.setStatus(FileStatus.SOFT_DELETED);
+        file.setDeletedAt(Instant.now());
+        repository.saveAndFlush(file);
+        if (wasPublic) {
+            s3Service.moveFile(file, AccessLevel.PUBLIC, AccessLevel.PRIVATE);
+        }
         log.info("Soft-deleted media id={} s3Key={}", id, file.getS3Key());
     }
 

@@ -28,6 +28,8 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -52,6 +54,7 @@ class MediaQuarantineTest {
 
     @Autowired MediaModerationService moderation;
     @Autowired MediaService media;
+    @Autowired MediaCleanupService cleanup;
     @Autowired MediaFileRepository files;
     @MockitoBean S3Client s3;
     @MockitoBean CloudFrontClient cloudFront;
@@ -188,6 +191,48 @@ class MediaQuarantineTest {
         media.hardDelete(save(key, null, AccessLevel.PUBLIC), admin);
         assertThat(stored).isEmpty();
         assertThat(cleared).containsExactly("/" + key);
+    }
+
+    @Test
+    void deletingAFileTakesItsPublicLinkAwayAtOnce() {
+        UserPrincipal uploader = caller(5, "MEMBER");
+        media.softDelete(id, uploader);
+        assertThat(stored).containsExactlyInAnyOrder(PRIVATE + KEY, PRIVATE + THUMB);
+        assertThat(cleared).containsExactlyInAnyOrder("/" + KEY, "/" + THUMB);
+        assertThat(reload().getCdnUrl()).isNull();
+        assertThat(reload().getThumbnailCdnUrl()).isNull();
+        assertThatThrownBy(() -> media.getAccessUrl(id, uploader)).isInstanceOf(ResourceNotFoundException.class);
+
+        Instant deletedAt = reload().getDeletedAt();
+        media.softDelete(id, admin);
+        assertThat(reload().getDeletedAt()).isEqualTo(deletedAt);
+
+        // No moderation step may publish it again.
+        assertThatThrownBy(() -> moderation.quarantineMedia(id, admin, "SPAM")).isInstanceOf(IllegalStateException.class);
+        moderation.approveMedia(id, admin);
+        assertThat(reload().getStatus()).isEqualTo(FileStatus.SOFT_DELETED);
+        assertThat(stored).noneMatch(o -> o.startsWith(PUBLIC));
+    }
+
+    @Test
+    void aDeleteThatCannotMoveTheFileIsReportedAndCanBeRepeated() {
+        copyFails = true;
+        assertThatThrownBy(() -> media.softDelete(id, admin)).hasMessage("copy failed");
+        assertThat(reload().getStatus()).isEqualTo(FileStatus.ACTIVE);
+        copyFails = false;
+        media.softDelete(id, admin);
+        assertThat(stored).noneMatch(o -> o.startsWith(PUBLIC));
+    }
+
+    @Test
+    void theCleanupJobErasesDeletedFilesFromPrivateStorage() {
+        media.softDelete(id, admin);
+        MediaFile old = reload();
+        old.setDeletedAt(Instant.now().minus(31, ChronoUnit.DAYS));
+        files.save(old);
+        cleanup.purgeSoftDeletedFiles();
+        assertThat(stored).isEmpty();
+        assertThat(reload().getStatus()).isEqualTo(FileStatus.HARD_DELETED);
     }
 
     private MediaFile reload() {

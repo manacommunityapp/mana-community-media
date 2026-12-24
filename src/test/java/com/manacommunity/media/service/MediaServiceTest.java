@@ -157,16 +157,20 @@ class MediaServiceTest {
                 .id(1L).communityId(COMMUNITY_ID)
                 .s3Key("public/user/1/avatar/abc.jpg")
                 .ownerType(OwnerType.USER)
+                .accessLevel(AccessLevel.PUBLIC)
+                .cdnUrl("https://cdn.test.mana.community/public/user/1/avatar/abc.jpg")
                 .status(FileStatus.ACTIVE)
                 .build();
 
-        when(repository.findById(1L))
+        when(repository.findByIdForUpdate(1L))
                 .thenReturn(Optional.of(file));
-        when(repository.softDelete(anyLong(), any(), any(Instant.class))).thenReturn(1);
 
         mediaService.softDelete(1L, ADMIN);
 
-        verify(repository).softDelete(eq(1L), eq(FileStatus.SOFT_DELETED), any(Instant.class));
+        assertThat(file.getStatus()).isEqualTo(FileStatus.SOFT_DELETED);
+        assertThat(file.getDeletedAt()).isNotNull();
+        assertThat(file.getCdnUrl()).isNull();
+        verify(s3Service).moveFile(file, AccessLevel.PUBLIC, AccessLevel.PRIVATE);
     }
 
     private static UserPrincipal caller(Long id, String role) {
