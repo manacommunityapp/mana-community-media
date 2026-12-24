@@ -140,6 +140,10 @@ public class MediaModerationService {
     @Transactional
     public MediaFileResponse quarantineMedia(Long fileId, UserPrincipal caller, String reason) {
         MediaFile file = getFile(fileId, caller);
+        // Approval lifts a quarantine by publishing again, which must not bring back what its owner deleted.
+        if (file.getStatus() == FileStatus.SOFT_DELETED && file.getModerationStatus() != ModerationStatus.QUARANTINED) {
+            throw new IllegalStateException("This file has already been deleted; purge it to erase it now");
+        }
         Long adminId = caller.getId();
         file.setModerationStatus(ModerationStatus.QUARANTINED);
         file.setModerationFlags(reason != null ? reason : "ADMIN_QUARANTINED");
@@ -147,12 +151,7 @@ public class MediaModerationService {
         file.setModeratedAt(Instant.now());
         file.setStatus(FileStatus.SOFT_DELETED);
         file.setDeletedAt(Instant.now());
-        boolean wasPublic = file.getAccessLevel() == AccessLevel.PUBLIC;
-        if (wasPublic) {
-            file.setAccessLevel(AccessLevel.PRIVATE);
-            file.setCdnUrl(null);
-            file.setThumbnailCdnUrl(null);
-        }
+        boolean wasPublic = file.unpublish();
         log.warn("Media file id={} QUARANTINED by admin={} reason={}", fileId, adminId, reason);
         MediaFile saved = repository.saveAndFlush(file);
         if (wasPublic) {

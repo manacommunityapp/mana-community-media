@@ -158,6 +158,18 @@ public class MediaFile {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /**
+     * Drops the public links. Returns true when the file was public, in which case the caller must
+     * also move the stored file to private storage. The key stays the same.
+     */
+    public boolean unpublish() {
+        if (accessLevel != AccessLevel.PUBLIC) return false;
+        accessLevel = AccessLevel.PRIVATE;
+        cdnUrl = null;
+        thumbnailCdnUrl = null;
+        return true;
+    }
+
     // ─── Enumerations ────────────────────────────────────────────────────────
 
     public enum OwnerType {
