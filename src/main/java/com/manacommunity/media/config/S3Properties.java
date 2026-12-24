@@ -18,6 +18,7 @@ public record S3Properties(
         String accessKey,
         String secretKey,
         String cdnBaseUrl,             // e.g. https://cdn.mana.community
+        String cloudfrontDistributionId, // optional: lets removed files be cleared from the CDN
         Duration presignedUrlTtl,      // default 15 minutes for private files
         Duration uploadPresignedTtl,   // pre-signed PUT URL TTL for direct upload
         long maxFileSizeBytes,          // max allowed upload size

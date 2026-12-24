@@ -1,6 +1,5 @@
 package com.manacommunity.media.service;
 
-import com.manacommunity.media.config.S3Properties;
 import com.manacommunity.media.domain.entity.MediaFile;
 import com.manacommunity.media.domain.entity.MediaFile.FileStatus;
 import com.manacommunity.media.domain.repository.MediaFileRepository;
@@ -29,7 +28,6 @@ public class MediaCleanupService {
 
     private final MediaFileRepository repository;
     private final S3StorageService     s3Service;
-    private final S3Properties         props;
 
     private static final int SOFT_DELETE_RETENTION_DAYS = 30;
     private static final int PENDING_UPLOAD_TTL_HOURS   = 2;
@@ -50,14 +48,7 @@ public class MediaCleanupService {
 
         for (MediaFile file : toDelete) {
             try {
-                String bucket = file.getAccessLevel() == MediaFile.AccessLevel.PUBLIC
-                        ? props.bucketPublic() : props.bucketPrivate();
-
-                s3Service.deleteObject(bucket, file.getS3Key());
-
-                if (file.getThumbnailS3Key() != null) {
-                    s3Service.deleteObject(bucket, file.getThumbnailS3Key());
-                }
+                s3Service.deleteFile(file);
                 repository.softDelete(file.getId(), FileStatus.HARD_DELETED, Instant.now());
                 purged++;
             } catch (Exception e) {

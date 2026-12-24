@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.cloudfront.CloudFrontClient;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -34,6 +35,14 @@ public class AwsConfig {
     public S3AsyncClient s3AsyncClient() {
         return S3AsyncClient.builder()
                 .region(Region.of(props.region()))
+                .credentialsProvider(credentials())
+                .build();
+    }
+
+    @Bean
+    public CloudFrontClient cloudFrontClient() {
+        return CloudFrontClient.builder()
+                .region(Region.AWS_GLOBAL)
                 .credentialsProvider(credentials())
                 .build();
     }

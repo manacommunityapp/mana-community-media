@@ -125,6 +125,7 @@ AWS_SECRET_ACCESS_KEY=<your secret>
 S3_BUCKET_PUBLIC=mana-community-public
 S3_BUCKET_PRIVATE=mana-community-private
 CDN_BASE_URL=https://cdn.mana.community
+CLOUDFRONT_DISTRIBUTION_ID=<clears quarantined and deleted files from the CDN>
 
 MEDIA_MAX_FILE_SIZE=50MB
 ```

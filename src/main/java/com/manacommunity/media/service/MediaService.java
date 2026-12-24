@@ -198,22 +198,21 @@ public class MediaService {
     /** Leaves nothing to restore or review, so this is for managers only. */
     @Transactional
     public void hardDelete(Long id, UserPrincipal caller) {
-        MediaFile file = readable(id, caller);
+        MediaFile file = visible(repository.findByIdForUpdate(id), id, caller);
         TenantAccessGuard.assertManagerOf(caller, file.getCommunityId());
 
-        String bucket = bucketFor(file.getAccessLevel());
-        s3Service.deleteObject(bucket, file.getS3Key());
-        if (file.getThumbnailS3Key() != null) {
-            s3Service.deleteObject(bucket, file.getThumbnailS3Key());
-        }
-
+        s3Service.deleteFile(file);
         repository.softDelete(id, FileStatus.HARD_DELETED, Instant.now());
         log.info("Hard-deleted media id={} s3Key={}", id, file.getS3Key());
     }
 
-    /** A file the caller may not see is reported as missing, so that ids reveal nothing. */
     private MediaFile readable(Long id, UserPrincipal caller) {
-        return repository.findById(id)
+        return visible(repository.findById(id), id, caller);
+    }
+
+    /** A file the caller may not see is reported as missing, so that ids reveal nothing. */
+    private static MediaFile visible(Optional<MediaFile> found, Long id, UserPrincipal caller) {
+        return found
                 .filter(file -> MediaAccessGuard.canRead(caller, file))
                 .orElseThrow(() -> new ResourceNotFoundException("Media file not found: " + id));
     }
