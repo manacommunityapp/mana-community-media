@@ -47,6 +47,10 @@ public class MediaFile {
     @Column(name = "owner_id")
     private Long ownerId;
 
+    /** The user who uploaded the file; null for files stored before this was recorded. */
+    @Column(name = "uploaded_by", updatable = false)
+    private Long uploadedBy;
+
     /** Original filename as submitted by the client. */
     @Column(name = "original_name", nullable = false)
     private String originalName;

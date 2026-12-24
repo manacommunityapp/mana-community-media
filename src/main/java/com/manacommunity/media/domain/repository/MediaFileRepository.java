@@ -5,6 +5,7 @@ import com.manacommunity.media.domain.entity.MediaFile.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -15,22 +16,9 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
+public interface MediaFileRepository extends JpaRepository<MediaFile, Long>, JpaSpecificationExecutor<MediaFile> {
 
-    Optional<MediaFile> findByIdAndCommunityIdAndStatusNot(Long id, Long communityId, FileStatus status);
-
-    Optional<MediaFile> findByS3Key(String s3Key);
-
-    Page<MediaFile> findByCommunityIdAndStatusNot(Long communityId, FileStatus status, Pageable pageable);
-
-    Page<MediaFile> findByCommunityIdAndOwnerTypeAndOwnerIdAndStatusNot(
-            Long communityId, OwnerType ownerType, Long ownerId, FileStatus status, Pageable pageable);
-
-    Page<MediaFile> findByCommunityIdAndMediaTypeAndStatusNot(
-            Long communityId, MediaType mediaType, FileStatus status, Pageable pageable);
-
-    List<MediaFile> findByOwnerTypeAndOwnerIdAndMediaTypeAndStatusNot(
-            OwnerType ownerType, Long ownerId, MediaType mediaType, FileStatus status);
+    Optional<MediaFile> findByS3KeyAndUploadedByAndStatus(String s3Key, Long uploadedBy, FileStatus status);
 
     @Modifying
     @Query("UPDATE MediaFile f SET f.status = :status, f.deletedAt = :deletedAt WHERE f.id = :id")

@@ -101,7 +101,25 @@
             <artifactId>sts</artifactId>
         </dependency>
 
-        <!-- JWT (for internal service auth validation) -->
+        <!-- Schema migrations -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Shared login, tenant checks and error responses -->
+        <dependency>
+            <groupId>com.manacommunity</groupId>
+            <artifactId>community-common</artifactId>
+            <version>1.0.0-SNAPSHOT</version>
+        </dependency>
+
+        <!-- JWT -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
             <artifactId>jjwt-api</artifactId>

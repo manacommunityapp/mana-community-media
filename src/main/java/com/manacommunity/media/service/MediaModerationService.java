@@ -4,7 +4,10 @@ import com.manacommunity.media.domain.entity.MediaFile;
 import com.manacommunity.media.domain.entity.MediaFile.*;
 import com.manacommunity.media.domain.repository.MediaFileRepository;
 import com.manacommunity.media.dto.MediaFileResponse;
-import com.manacommunity.media.exception.MediaException;
+import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.exception.UnauthorizedActionException;
+import com.manacommunity.common.security.TenantAccessGuard;
+import com.manacommunity.common.user.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -81,7 +84,13 @@ public class MediaModerationService {
     /**
      * Retrieve queue of media items awaiting or undergoing moderation review.
      */
-    public Page<MediaFileResponse> getModerationQueue(Long communityId, ModerationStatus status, Pageable pageable) {
+    public Page<MediaFileResponse> getModerationQueue(Long requestedCommunityId, ModerationStatus status,
+                                                      Pageable pageable, UserPrincipal caller) {
+        assertManager(caller);
+        // A platform admin who names no community sees the queue of every community.
+        Long communityId = requestedCommunityId == null && TenantAccessGuard.isSuperAdmin(caller)
+                ? null : TenantAccessGuard.resolveCommunityId(caller, requestedCommunityId);
+
         Page<MediaFile> page = communityId != null
                 ? repository.findByCommunityIdAndModerationStatus(communityId, status, pageable)
                 : repository.findByModerationStatus(status, pageable);
@@ -92,12 +101,15 @@ public class MediaModerationService {
      * Admin approval of flagged or quarantined content.
      */
     @Transactional
-    public MediaFileResponse approveMedia(Long fileId, Long adminId) {
-        MediaFile file = getFile(fileId);
+    public MediaFileResponse approveMedia(Long fileId, UserPrincipal caller) {
+        MediaFile file = getFile(fileId, caller);
+        Long adminId = caller.getId();
+        boolean wasQuarantined = file.getModerationStatus() == ModerationStatus.QUARANTINED;
         file.setModerationStatus(ModerationStatus.APPROVED);
         file.setModeratedBy(adminId);
         file.setModeratedAt(Instant.now());
-        if (file.getStatus() == FileStatus.SOFT_DELETED && file.getDeletedAt() != null) {
+        // Lift the quarantine, but do not bring back a file that was simply deleted.
+        if (wasQuarantined && file.getStatus() == FileStatus.SOFT_DELETED) {
             file.setStatus(FileStatus.ACTIVE);
             file.setDeletedAt(null);
         }
@@ -109,8 +121,9 @@ public class MediaModerationService {
      * Quarantine suspicious or reported media, making it inaccessible to end users.
      */
     @Transactional
-    public MediaFileResponse quarantineMedia(Long fileId, Long adminId, String reason) {
-        MediaFile file = getFile(fileId);
+    public MediaFileResponse quarantineMedia(Long fileId, UserPrincipal caller, String reason) {
+        MediaFile file = getFile(fileId, caller);
+        Long adminId = caller.getId();
         file.setModerationStatus(ModerationStatus.QUARANTINED);
         file.setModerationFlags(reason != null ? reason : "ADMIN_QUARANTINED");
         file.setModeratedBy(adminId);
@@ -125,28 +138,37 @@ public class MediaModerationService {
      * Permanently purge toxic media binary from storage and record.
      */
     @Transactional
-    public void purgeMedia(Long fileId, Long adminId) {
-        MediaFile file = getFile(fileId);
-        log.warn("Media file id={} s3Key={} permanently PURGED by admin={}", fileId, file.getS3Key(), adminId);
-        try {
-            s3Service.deleteObject(file.getS3Key());
-            if (file.getThumbnailS3Key() != null) {
-                s3Service.deleteObject(file.getThumbnailS3Key());
-            }
-        } catch (Exception ex) {
-            log.error("Failed to delete S3 binary for purged media id={}: {}", fileId, ex.getMessage());
+    public void purgeMedia(Long fileId, UserPrincipal caller) {
+        MediaFile file = getFile(fileId, caller);
+        Long adminId = caller.getId();
+        // A failure must reach the admin: the record may not say the file is gone while it is still stored.
+        s3Service.deleteObject(file.getS3Key());
+        if (file.getThumbnailS3Key() != null) {
+            s3Service.deleteObject(file.getThumbnailS3Key());
         }
+
         file.setStatus(FileStatus.HARD_DELETED);
         file.setModerationStatus(ModerationStatus.REJECTED);
         file.setModeratedBy(adminId);
         file.setModeratedAt(Instant.now());
         file.setDeletedAt(Instant.now());
         repository.save(file);
+        log.warn("Media file id={} s3Key={} permanently PURGED by admin={}", fileId, file.getS3Key(), adminId);
     }
 
-    private MediaFile getFile(Long id) {
+    private MediaFile getFile(Long id, UserPrincipal caller) {
+        assertManager(caller);
         return repository.findById(id)
-                .orElseThrow(() -> new MediaException("Media file not found: " + id));
+                .filter(file -> TenantAccessGuard.inSameCommunity(caller, file.getCommunityId()))
+                .filter(file -> file.getStatus() != FileStatus.PENDING_UPLOAD
+                        && file.getStatus() != FileStatus.HARD_DELETED)
+                .orElseThrow(() -> new ResourceNotFoundException("Media file not found: " + id));
+    }
+
+    private static void assertManager(UserPrincipal caller) {
+        if (!TenantAccessGuard.isManager(caller)) {
+            throw new UnauthorizedActionException("Access denied: community admin role required");
+        }
     }
 
     private MediaFileResponse toResponse(MediaFile f) {

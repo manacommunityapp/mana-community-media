@@ -8,7 +8,6 @@ import jakarta.validation.constraints.NotNull;
  * The actual binary is in the {@code MultipartFile} parameter of the controller.
  */
 public record UploadRequest(
-        @NotNull Long communityId,
         @NotNull OwnerType ownerType,
         Long ownerId,
         @NotNull MediaType mediaType,

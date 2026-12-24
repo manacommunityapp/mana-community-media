@@ -1,6 +1,9 @@
 package com.manacommunity.media.config;
 
-import com.manacommunity.media.security.JwtAuthenticationFilter;
+import com.manacommunity.common.security.JwtTokenProvider;
+import com.manacommunity.common.security.RestAccessDeniedHandler;
+import com.manacommunity.common.security.RestAuthenticationEntryPoint;
+import com.manacommunity.common.security.TokenClaimsAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,7 +23,7 @@ import java.util.List;
 
 /**
  * Stateless JWT-based security configuration.
- * Public CDN assets use open read-only paths; everything else requires a valid token.
+ * Everything but health and the API docs requires a valid access token.
  */
 @Configuration
 @EnableWebSecurity
@@ -28,7 +31,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    private final JwtAuthenticationFilter jwtFilter;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final RestAuthenticationEntryPoint restAuthenticationEntryPoint;
+    private final RestAccessDeniedHandler restAccessDeniedHandler;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -36,19 +41,20 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(c -> c.configurationSource(corsSource()))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // This service's database has no user table, so the caller is read from the token.
+                .addFilterBefore(new TokenClaimsAuthenticationFilter(jwtTokenProvider),
+                        UsernamePasswordAuthenticationFilter.class)
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(restAuthenticationEntryPoint)
+                        .accessDeniedHandler(restAccessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
-                        // Public endpoints — read-only CDN metadata and actuator
+                        .requestMatchers("/error").permitAll()
+                        .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(HttpMethod.GET,
-                                "/api/media/public/**",
-                                "/actuator/health",
-                                "/v3/api-docs/**",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html"
-                        ).permitAll()
-                        // Everything else requires authentication
+                                "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 

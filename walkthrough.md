@@ -117,7 +117,6 @@ DB_USER=postgres
 DB_PASSWORD=postgres
 
 JWT_SECRET=<shared secret with auth service>
-JWT_ISSUER=mana-community-auth
 
 AWS_REGION=ap-south-1
 AWS_ACCESS_KEY_ID=<your key>

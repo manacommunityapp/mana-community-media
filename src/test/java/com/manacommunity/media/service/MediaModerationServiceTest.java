@@ -1,6 +1,10 @@
 package com.manacommunity.media.service;
 
+import com.manacommunity.common.model.Community;
+import com.manacommunity.common.user.model.AppUser;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.media.domain.entity.MediaFile;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import com.manacommunity.media.domain.entity.MediaFile.*;
 import com.manacommunity.media.domain.repository.MediaFileRepository;
 import com.manacommunity.media.dto.MediaFileResponse;
@@ -70,7 +74,7 @@ class MediaModerationServiceTest {
         when(repository.findById(100L)).thenReturn(Optional.of(file));
         when(repository.save(any(MediaFile.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        MediaFileResponse resp = moderationService.approveMedia(100L, 999L);
+        MediaFileResponse resp = moderationService.approveMedia(100L, caller(999L, "ADMIN"));
 
         assertThat(resp.moderationStatus()).isEqualTo(ModerationStatus.APPROVED);
         verify(repository).save(file);
@@ -95,9 +99,16 @@ class MediaModerationServiceTest {
         when(repository.findById(200L)).thenReturn(Optional.of(file));
         when(repository.save(any(MediaFile.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        MediaFileResponse resp = moderationService.quarantineMedia(200L, 999L, "TOS_VIOLATION");
+        MediaFileResponse resp = moderationService.quarantineMedia(200L, caller(999L, "ADMIN"), "TOS_VIOLATION");
 
         assertThat(resp.moderationStatus()).isEqualTo(ModerationStatus.QUARANTINED);
         assertThat(file.getStatus()).isEqualTo(FileStatus.SOFT_DELETED);
+    }
+
+    private static UserPrincipal caller(Long id, String role) {
+        AppUser user = AppUser.builder().id(id).role(role)
+                .community(Community.builder().id(1L).build()).build();
+        return new UserPrincipal(id, "u@example.test", null,
+                List.of(new SimpleGrantedAuthority("ROLE_" + role)), user);
     }
 }
